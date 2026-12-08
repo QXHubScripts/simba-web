@@ -3,9 +3,18 @@ from flask import Flask, request, jsonify, send_from_directory, session
 from flask_cors import CORS
 
 app = Flask(__name__, static_folder='.', static_url_path='')
-app.secret_key = 'simba_super_secret_key_change_me'
+
+# --- Security Config ---
+app.secret_key = os.environ.get('SECRET_KEY', 'fallback-dev-key-do-not-use-in-prod')
+app.config.update(
+    SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Lax',
+)
+
 CORS(app, supports_credentials=True)
 
+# --- Epic API Clients ---
 SWITCH_CLIENT_ID     = "98f7e42c2e3a4f86a74eb43fbb41ed39"
 SWITCH_CLIENT_SECRET = "0a2449a2-001a-451e-afec-3e812901c4d7"
 ANDROID_CLIENT_ID    = "3f69e56c7649492c8cc29f1af08a8a12"
@@ -16,6 +25,7 @@ DEVICE_AUTH_URL = "https://account-public-service-prod.ol.epicgames.com/account/
 EXCHANGE_URL = "https://account-public-service-prod.ol.epicgames.com/account/api/oauth/exchange"
 PARTY_BASE = "https://party-service-prod.ol.epicgames.com/party/api/v1/Fortnite"
 
+# --- Database Setup ---
 def get_db_path():
     if os.path.exists('/data'):
         return '/data/users.db'
@@ -38,6 +48,7 @@ init_db()
 def basic(cid, csec):
     return "basic " + base64.b64encode(f"{cid}:{csec}".encode()).decode()
 
+# --- Routes ---
 @app.route('/')
 def serve_index():
     return send_from_directory('.', 'index.html')
@@ -127,6 +138,9 @@ def get_epic_session():
         "Content-Type": "application/x-www-form-urlencoded"
     }, data={"grant_type": "device_auth", **auth})
     
+    if "access_token" not in r.json():
+        return None, None
+        
     session_epic = requests.Session()
     session_epic.headers.update({"Authorization": f"bearer {r.json()['access_token']}"})
     return session_epic, auth["account_id"]
@@ -150,27 +164,21 @@ def stats():
             me = next(m for m in party["members"] if m["account_id"] == account_id)
             meta = me["meta"]
 
-            # 1. Update Level
             if level:
                 bp_info = json.loads(meta.get("Default:BattlePassInfo_j", '{"BattlePassInfo":{"bHasPurchasedPass":false,"passLevel":1}}'))
                 bp_info["BattlePassInfo"]["passLevel"] = int(level)
                 meta["Default:BattlePassInfo_j"] = json.dumps(bp_info)
 
-            # 2. Update Crowns
             if crowns:
                 loadout_meta = json.loads(meta.get("Default:LoadoutMeta_j", '{"LoadoutMeta":{"stats":[]}}'))
                 stats_list = loadout_meta["LoadoutMeta"].get("stats", [])
-                # Remove old crown stats
                 stats_list = [s for s in stats_list if not s.startswith("TotalVictoryCrowns:")]
-                # Add new crown stat
                 stats_list.append(f"TotalVictoryCrowns:{crowns}")
                 loadout_meta["LoadoutMeta"]["stats"] = stats_list
                 meta["Default:LoadoutMeta_j"] = json.dumps(loadout_meta)
 
-            # 3. Trigger Crown Win Emote (EID_VictoryCrowns)
             meta["Default:FrontendEmote_j"] = json.dumps({"FrontendEmote": {"emoteItemDef": "EID_VictoryCrowns"}})
             
-            # Also set it in the loadout slot
             loadout = json.loads(meta.get("Default:MpLoadout1_j", '{"MpLoadout1":{"s":{}}}'))
             loadout["MpLoadout1"]["s"]["e0"] = {"i": "EID_VictoryCrowns", "v": []}
             meta["Default:MpLoadout1_j"] = json.dumps(loadout)

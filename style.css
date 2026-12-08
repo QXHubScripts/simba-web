@@ -1,0 +1,32 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+body { font-family: 'Inter', sans-serif; }
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-track { background: #0f1115; }
+::-webkit-scrollbar-thumb { background: #2a2d35; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #3b82f6; }
+
+.item-card { transition: all 0.15s ease; }
+.item-card:hover { transform: scale(1.05); z-index: 10; border-color: #4b5563; }
+.item-card.selected { border-color: #3b82f6; box-shadow: 0 0 15px rgba(59, 130, 246, 0.6); }
+
+.sidebar-icon:hover { color: #fff; background-color: #2a2d35; }
+.sidebar-icon.active { color: #3b82f6; background-color: #1e2126; }
+@media (min-width: 768px) {
+    .sidebar-icon.active { border-left: 3px solid #3b82f6; }
+}
+
+/* Smooth sliding for both mobile (Y) and desktop (X) */
+.preview-panel { transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+@media (min-width: 768px) {
+    .preview-panel { transition: transform 0.3s ease; }
+}
+
+.pb-safe { padding-bottom: env(safe-area-inset-bottom, 1rem); }
+
+.rarity-common { color: #b1b1b1; }
+.rarity-uncommon { color: #56d34f; }
+.rarity-rare { color: #4fa3ff; }
+.rarity-epic { color: #c45eff; }
+.rarity-legendary { color: #ff9e36; }
+.rarity-marvel { color: #e53935; }
+.rarity-icon { color: #50b0ff; }

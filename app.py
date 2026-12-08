@@ -16,9 +16,7 @@ DEVICE_AUTH_URL = "https://account-public-service-prod.ol.epicgames.com/account/
 EXCHANGE_URL = "https://account-public-service-prod.ol.epicgames.com/account/api/oauth/exchange"
 PARTY_BASE = "https://party-service-prod.ol.epicgames.com/party/api/v1/Fortnite"
 
-# --- Robust Database Path ---
 def get_db_path():
-    # If Render mounted the disk, use it. Otherwise, fall back to local file.
     if os.path.exists('/data'):
         return '/data/users.db'
     return 'users.db'
@@ -44,6 +42,22 @@ def basic(cid, csec):
 def serve_index():
     return send_from_directory('.', 'index.html')
 
+@app.route('/api/status', methods=['GET'])
+def status():
+    return jsonify({"logged_in": 'user_sid' in session})
+
+@app.route('/api/logout', methods=['POST'])
+def logout():
+    sid = session.get('user_sid')
+    if sid:
+        conn = sqlite3.connect(get_db_path())
+        c = conn.cursor()
+        c.execute("DELETE FROM users WHERE session_id=?", (sid,))
+        conn.commit()
+        conn.close()
+    session.clear()
+    return jsonify({"ok": True})
+
 @app.route('/api/login', methods=['GET'])
 def start_login():
     r = requests.post(TOKEN_URL, headers={"Authorization": basic(SWITCH_CLIENT_ID, SWITCH_CLIENT_SECRET)}, 
@@ -53,10 +67,7 @@ def start_login():
     r = requests.post(DEVICE_AUTH_URL, headers={"Authorization": f"bearer {ct}"})
     dev = r.json()
     
-    return jsonify({
-        "url": dev['verification_uri_complete'],
-        "code": dev['device_code']
-    })
+    return jsonify({"url": dev['verification_uri_complete'], "code": dev['device_code']})
 
 @app.route('/api/poll', methods=['POST'])
 def poll_login():
@@ -97,61 +108,120 @@ def poll_login():
     else:
         return jsonify({"status": "error", "message": j})
 
-@app.route('/equip', methods=['POST'])
-def equip():
+# --- Helper to get Epic Session ---
+def get_epic_session():
     sid = session.get('user_sid')
-    if not sid:
-        return jsonify({"error": "Not logged in"}), 401
-        
+    if not sid: return None, None
+    
     conn = sqlite3.connect(get_db_path())
     c = conn.cursor()
     c.execute("SELECT device_auth FROM users WHERE session_id=?", (sid,))
     row = c.fetchone()
     conn.close()
     
-    if not row:
-        return jsonify({"error": "Session invalid"}), 401
-        
+    if not row: return None, None
     auth = json.loads(row[0])
+    
+    r = requests.post(TOKEN_URL, headers={
+        "Authorization": basic(ANDROID_CLIENT_ID, ANDROID_CLIENT_SECRET),
+        "Content-Type": "application/x-www-form-urlencoded"
+    }, data={"grant_type": "device_auth", **auth})
+    
+    session_epic = requests.Session()
+    session_epic.headers.update({"Authorization": f"bearer {r.json()['access_token']}"})
+    return session_epic, auth["account_id"]
+
+@app.route('/api/stats', methods=['POST'])
+def stats():
+    session_epic, account_id = get_epic_session()
+    if not session_epic: return jsonify({"error": "Not logged in"}), 401
+
+    data = request.get_json()
+    level = str(data.get('level', ''))
+    crowns = str(data.get('crowns', ''))
+
+    for attempt in range(50):
+        try:
+            r = session_epic.get(f"{PARTY_BASE}/user/{account_id}")
+            party_data = r.json().get("current", [])
+            if not party_data: return jsonify({"error": "Not in a party."}), 400
+                
+            party = party_data[0]
+            me = next(m for m in party["members"] if m["account_id"] == account_id)
+            meta = me["meta"]
+
+            # 1. Update Level
+            if level:
+                bp_info = json.loads(meta.get("Default:BattlePassInfo_j", '{"BattlePassInfo":{"bHasPurchasedPass":false,"passLevel":1}}'))
+                bp_info["BattlePassInfo"]["passLevel"] = int(level)
+                meta["Default:BattlePassInfo_j"] = json.dumps(bp_info)
+
+            # 2. Update Crowns
+            if crowns:
+                loadout_meta = json.loads(meta.get("Default:LoadoutMeta_j", '{"LoadoutMeta":{"stats":[]}}'))
+                stats_list = loadout_meta["LoadoutMeta"].get("stats", [])
+                # Remove old crown stats
+                stats_list = [s for s in stats_list if not s.startswith("TotalVictoryCrowns:")]
+                # Add new crown stat
+                stats_list.append(f"TotalVictoryCrowns:{crowns}")
+                loadout_meta["LoadoutMeta"]["stats"] = stats_list
+                meta["Default:LoadoutMeta_j"] = json.dumps(loadout_meta)
+
+            # 3. Trigger Crown Win Emote (EID_VictoryCrowns)
+            meta["Default:FrontendEmote_j"] = json.dumps({"FrontendEmote": {"emoteItemDef": "EID_VictoryCrowns"}})
+            
+            # Also set it in the loadout slot
+            loadout = json.loads(meta.get("Default:MpLoadout1_j", '{"MpLoadout1":{"s":{}}}'))
+            loadout["MpLoadout1"]["s"]["e0"] = {"i": "EID_VictoryCrowns", "v": []}
+            meta["Default:MpLoadout1_j"] = json.dumps(loadout)
+
+            update = {
+                "Default:BattlePassInfo_j": meta["Default:BattlePassInfo_j"],
+                "Default:LoadoutMeta_j": meta["Default:LoadoutMeta_j"],
+                "Default:FrontendEmote_j": meta["Default:FrontendEmote_j"],
+                "Default:MpLoadout1_j": meta["Default:MpLoadout1_j"]
+            }
+            
+            rev = int(me.get("revision", 0))
+
+            r = session_epic.patch(f"{PARTY_BASE}/parties/{party['id']}/members/{account_id}/meta",
+                json={"revision": rev, "update": update})
+
+            if r.status_code == 204: return jsonify({"ok": True})
+            elif r.status_code == 409: continue
+            else: return jsonify({"error": "Epic API rejected."}), 500
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+
+    return jsonify({"error": "Failed after 50 attempts"}), 500
+
+@app.route('/equip', methods=['POST'])
+def equip():
+    session_epic, account_id = get_epic_session()
+    if not session_epic: return jsonify({"error": "Not logged in"}), 401
     
     data = request.get_json()
     slot = data.get('slot')
     raw_id = data.get('id')
     styles = data.get('styles', ["0"])
     
-    if not slot or not raw_id:
-        return jsonify({"error": "Missing slot or id"}), 400
-        
+    if not slot or not raw_id: return jsonify({"error": "Missing slot or id"}), 400
     item_id = raw_id.split(':')[-1].split('/')[-1].split('.')[0]
-    
-    r = requests.post(TOKEN_URL, headers={
-        "Authorization": basic(ANDROID_CLIENT_ID, ANDROID_CLIENT_SECRET),
-        "Content-Type": "application/x-www-form-urlencoded"
-    }, data={"grant_type": "device_auth", **auth})
-    token = r.json()["access_token"]
-    account_id = auth["account_id"]
-
-    session_epic = requests.Session()
-    session_epic.headers.update({"Authorization": f"bearer {token}"})
 
     for attempt in range(50):
         try:
             r = session_epic.get(f"{PARTY_BASE}/user/{account_id}")
             party_data = r.json().get("current", [])
-            if not party_data:
-                return jsonify({"error": "Not in a party."}), 400
+            if not party_data: return jsonify({"error": "Not in a party."}), 400
                 
             party = party_data[0]
             me = next(m for m in party["members"] if m["account_id"] == account_id)
 
             loadout = json.loads(me["meta"].get("Default:MpLoadout1_j", '{"MpLoadout1":{"s":{}}}'))
             
-            if slot == "outfit": 
-                loadout["MpLoadout1"]["s"]["ac"] = {"i": item_id, "v": styles}
-            elif slot == "pickaxe": 
-                loadout["MpLoadout1"]["s"]["ap"] = {"i": item_id, "v": []}
-            elif slot == "emote": 
-                loadout["MpLoadout1"]["s"]["e0"] = {"i": item_id, "v": []}
+            if slot == "outfit": loadout["MpLoadout1"]["s"]["ac"] = {"i": item_id, "v": styles}
+            elif slot == "pickaxe": loadout["MpLoadout1"]["s"]["ap"] = {"i": item_id, "v": []}
+            elif slot == "emote": loadout["MpLoadout1"]["s"]["e0"] = {"i": item_id, "v": []}
             
             update = {"Default:MpLoadout1_j": json.dumps(loadout)}
             rev = int(me.get("revision", 0))

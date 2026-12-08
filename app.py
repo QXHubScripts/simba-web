@@ -16,13 +16,24 @@ DEVICE_AUTH_URL = "https://account-public-service-prod.ol.epicgames.com/account/
 EXCHANGE_URL = "https://account-public-service-prod.ol.epicgames.com/account/api/oauth/exchange"
 PARTY_BASE = "https://party-service-prod.ol.epicgames.com/party/api/v1/Fortnite"
 
+# --- Robust Database Path ---
+def get_db_path():
+    # If Render mounted the disk, use it. Otherwise, fall back to local file.
+    if os.path.exists('/data'):
+        return '/data/users.db'
+    return 'users.db'
+
 def init_db():
-    conn = sqlite3.connect('/data/users.db')
-    c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS users
-                 (session_id TEXT PRIMARY KEY, device_auth TEXT)''')
-    conn.commit()
-    conn.close()
+    try:
+        conn = sqlite3.connect(get_db_path())
+        c = conn.cursor()
+        c.execute('''CREATE TABLE IF NOT EXISTS users
+                     (session_id TEXT PRIMARY KEY, device_auth TEXT)''')
+        conn.commit()
+        conn.close()
+        print(f"Database connected at {get_db_path()}")
+    except Exception as e:
+        print(f"Database error: {e}")
 
 init_db()
 
@@ -72,7 +83,7 @@ def poll_login():
         auth_json = json.dumps({"device_id": da["deviceId"], "account_id": da["accountId"], "secret": da["secret"]})
         
         sid = os.urandom(16).hex()
-        conn = sqlite3.connect('/data/users.db')
+        conn = sqlite3.connect(get_db_path())
         c = conn.cursor()
         c.execute("INSERT INTO users (session_id, device_auth) VALUES (?, ?)", (sid, auth_json))
         conn.commit()
@@ -92,7 +103,7 @@ def equip():
     if not sid:
         return jsonify({"error": "Not logged in"}), 401
         
-    conn = sqlite3.connect('/data/users.db')
+    conn = sqlite3.connect(get_db_path())
     c = conn.cursor()
     c.execute("SELECT device_auth FROM users WHERE session_id=?", (sid,))
     row = c.fetchone()
@@ -106,7 +117,7 @@ def equip():
     data = request.get_json()
     slot = data.get('slot')
     raw_id = data.get('id')
-    styles = data.get('styles', ["0"]) # Array of tags, defaults to ["0"]
+    styles = data.get('styles', ["0"])
     
     if not slot or not raw_id:
         return jsonify({"error": "Missing slot or id"}), 400

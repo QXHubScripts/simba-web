@@ -11,6 +11,30 @@ document.addEventListener('DOMContentLoaded', async () => {
     checkLoginStatus();
 });
 
+// --- Toast Notifications ---
+function showToast(message, type = 'error') {
+    const container = document.getElementById('toastContainer');
+    const toast = document.createElement('div');
+    
+    const colors = {
+        error: 'bg-red-600',
+        success: 'bg-green-600',
+        info: 'bg-blue-600'
+    };
+    
+    toast.className = `${colors[type]} text-white px-5 py-3 rounded-xl shadow-2xl font-bold text-sm transform transition-all duration-300 -translate-y-4 opacity-0 flex items-center gap-2`;
+    toast.innerHTML = type === 'error' ? `<i class="fa-solid fa-xmark"></i> ${message}` : `<i class="fa-solid fa-check"></i> ${message}`;
+    
+    container.appendChild(toast);
+    
+    setTimeout(() => toast.classList.remove('-translate-y-4', 'opacity-0'), 10);
+    
+    setTimeout(() => {
+        toast.classList.add('-translate-y-4', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+    }, 3000);
+}
+
 // --- UI Navigation ---
 function hideAllViews() {
     document.getElementById('gridView').classList.add('hidden');
@@ -67,11 +91,13 @@ async function checkLoginStatus() {
 }
 
 async function logout() {
-    if (!confirm("Are you sure? This will delete your saved session from our database.")) return;
     try {
         await fetch(`${API_URL}/api/logout`, { method: 'POST' });
         checkLoginStatus();
-    } catch (err) { console.error(err); }
+        showToast('Logged out successfully', 'success');
+    } catch (err) { 
+        showToast('Failed to logout', 'error'); 
+    }
 }
 
 async function startLogin() {
@@ -99,11 +125,13 @@ async function startLogin() {
                 clearInterval(pollInterval);
                 loginBtn.innerHTML = '<i class="fa-solid fa-check"></i> Connected!';
                 loginBtn.classList.replace('bg-blue-600', 'bg-green-600');
+                showToast('Account connected!', 'success');
                 setTimeout(() => { checkLoginStatus(); }, 1500);
             } else if (pollData.status === 'error') {
                 clearInterval(pollInterval);
                 loginBtn.innerHTML = '<i class="fa-solid fa-xmark"></i> Failed';
                 loginBtn.classList.replace('bg-blue-600', 'bg-red-600');
+                showToast('Login failed', 'error');
                 setTimeout(() => { 
                     loginBtn.innerHTML = originalText; 
                     loginBtn.classList.replace('bg-red-600', 'bg-blue-600'); 
@@ -116,49 +144,60 @@ async function startLogin() {
         console.error(err);
         loginBtn.innerHTML = 'Error';
         loginBtn.disabled = false;
+        showToast('Server offline', 'error');
     }
 }
 
 // --- Stats Logic ---
-async function applyStats() {
-    const level = document.getElementById('inputLevel').value;
-    const crowns = document.getElementById('inputCrowns').value;
-    
-    if (!level && !crowns) return alert("Enter level or crowns!");
-    
-    const btn = document.getElementById('applyStatsBtn');
-    const originalText = btn.innerHTML;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> APPLYING...';
+async function updateStats(payload, btnId, originalColor, originalText) {
+    const btn = document.getElementById(btnId);
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
     btn.disabled = true;
 
     try {
         const response = await fetch(`${API_URL}/api/stats`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ level: level, crowns: crowns })
+            body: JSON.stringify(payload)
         });
         const data = await response.json();
 
         if (data.ok) {
-            btn.innerHTML = '<i class="fa-solid fa-check"></i> APPLIED!';
-            btn.classList.replace('bg-yellow-500', 'bg-green-500');
+            showToast('Applied successfully!', 'success');
+            btn.innerHTML = '<i class="fa-solid fa-check"></i>';
+            btn.classList.replace(originalColor, 'bg-green-600');
         } else if (data.error === 'Not logged in') {
-            btn.innerHTML = '<i class="fa-solid fa-xmark"></i> LOG IN FIRST';
-            btn.classList.replace('bg-yellow-500', 'bg-red-500');
+            showToast('Not logged in', 'error');
+            btn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+            btn.classList.replace(originalColor, 'bg-red-600');
         } else {
-            btn.innerHTML = '<i class="fa-solid fa-xmark"></i> FAILED';
-            btn.classList.replace('bg-yellow-500', 'bg-red-500');
+            showToast('Failed to apply', 'error');
+            btn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+            btn.classList.replace(originalColor, 'bg-red-600');
         }
     } catch (err) {
-        btn.innerHTML = '<i class="fa-solid fa-plug-circle-xmark"></i> OFFLINE';
-        btn.classList.replace('bg-yellow-500', 'bg-red-500');
+        showToast('Server offline', 'error');
+        btn.innerHTML = '<i class="fa-solid fa-plug-circle-xmark"></i>';
+        btn.classList.replace(originalColor, 'bg-red-600');
     }
 
     setTimeout(() => {
         btn.innerHTML = originalText;
-        btn.className = "w-full bg-yellow-500 hover:bg-yellow-400 text-black font-extrabold py-4 rounded-xl shadow-[0_0_20px_rgba(234,179,8,0.3)] transition-all flex items-center justify-center gap-2 text-lg mt-2";
+        btn.className = `font-bold px-6 rounded-xl transition-all ${originalColor.replace('bg-', 'bg-').replace('-600', '-500')} ${originalColor}`;
         btn.disabled = false;
     }, 2500);
+}
+
+async function applyLevel() {
+    const level = document.getElementById('inputLevel').value;
+    if (!level) return showToast('Enter a level first', 'error');
+    await updateStats({ level: level }, 'btnLevel', 'bg-blue-600', 'SET');
+}
+
+async function applyCrowns() {
+    const crowns = document.getElementById('inputCrowns').value;
+    if (!crowns) return showToast('Enter crown wins first', 'error');
+    await updateStats({ crowns: crowns }, 'btnCrowns', 'bg-yellow-500', 'SET');
 }
 
 // --- Catalog & Equip Logic ---
@@ -175,7 +214,11 @@ async function loadCatalog() {
                 variants: item.variants || null 
             }));
         renderGrid();
-    } catch (err) { console.error(err); } finally { document.getElementById('loading').classList.add('hidden'); }
+    } catch (err) { 
+        showToast('Failed to load catalog', 'error');
+    } finally { 
+        document.getElementById('loading').classList.add('hidden'); 
+    }
 }
 
 function renderGrid() {
@@ -274,16 +317,20 @@ async function equipItem() {
         if (data.ok) {
             btn.innerHTML = '<i class="fa-solid fa-check"></i> EQUIPPED!';
             btn.classList.replace('bg-blue-600', 'bg-green-600');
+            showToast('Equipped successfully', 'success');
         } else if (data.error === 'Not logged in') {
             btn.innerHTML = '<i class="fa-solid fa-xmark"></i> LOG IN FIRST';
             btn.classList.replace('bg-blue-600', 'bg-red-600');
+            showToast('Not logged in', 'error');
         } else {
             btn.innerHTML = '<i class="fa-solid fa-xmark"></i> FAILED';
             btn.classList.replace('bg-blue-600', 'bg-red-600');
+            showToast('Failed to equip', 'error');
         }
     } catch (err) {
         btn.innerHTML = '<i class="fa-solid fa-plug-circle-xmark"></i> OFFLINE';
         btn.classList.replace('bg-blue-600', 'bg-red-600');
+        showToast('Server offline', 'error');
     }
 
     setTimeout(() => {

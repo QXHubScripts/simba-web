@@ -154,6 +154,9 @@ def stats():
     level = str(data.get('level', ''))
     crowns = str(data.get('crowns', ''))
 
+    if not level and not crowns:
+        return jsonify({"error": "Missing level or crowns"}), 400
+
     for attempt in range(50):
         try:
             r = session_epic.get(f"{PARTY_BASE}/user/{account_id}")
@@ -177,18 +180,20 @@ def stats():
                 loadout_meta["LoadoutMeta"]["stats"] = stats_list
                 meta["Default:LoadoutMeta_j"] = json.dumps(loadout_meta)
 
-            meta["Default:FrontendEmote_j"] = json.dumps({"FrontendEmote": {"emoteItemDef": "EID_VictoryCrowns"}})
-            
-            loadout = json.loads(meta.get("Default:MpLoadout1_j", '{"MpLoadout1":{"s":{}}}'))
-            loadout["MpLoadout1"]["s"]["e0"] = {"i": "EID_VictoryCrowns", "v": []}
-            meta["Default:MpLoadout1_j"] = json.dumps(loadout)
+            # Trigger crown emote only if crowns were set
+            if crowns:
+                meta["Default:FrontendEmote_j"] = json.dumps({"FrontendEmote": {"emoteItemDef": "EID_VictoryCrowns"}})
+                loadout = json.loads(meta.get("Default:MpLoadout1_j", '{"MpLoadout1":{"s":{}}}'))
+                loadout["MpLoadout1"]["s"]["e0"] = {"i": "EID_VictoryCrowns", "v": []}
+                meta["Default:MpLoadout1_j"] = json.dumps(loadout)
 
             update = {
                 "Default:BattlePassInfo_j": meta["Default:BattlePassInfo_j"],
-                "Default:LoadoutMeta_j": meta["Default:LoadoutMeta_j"],
-                "Default:FrontendEmote_j": meta["Default:FrontendEmote_j"],
-                "Default:MpLoadout1_j": meta["Default:MpLoadout1_j"]
+                "Default:LoadoutMeta_j": meta["Default:LoadoutMeta_j"]
             }
+            if crowns:
+                update["Default:FrontendEmote_j"] = meta["Default:FrontendEmote_j"]
+                update["Default:MpLoadout1_j"] = meta["Default:MpLoadout1_j"]
             
             rev = int(me.get("revision", 0))
 

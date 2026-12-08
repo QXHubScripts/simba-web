@@ -3,7 +3,7 @@ from flask import Flask, request, jsonify, send_from_directory, session
 from flask_cors import CORS
 
 app = Flask(__name__, static_folder='.', static_url_path='')
-app.secret_key = 'simba_super_secret_key_change_me' # Required for user sessions
+app.secret_key = 'simba_super_secret_key_change_me'
 CORS(app, supports_credentials=True)
 
 SWITCH_CLIENT_ID     = "98f7e42c2e3a4f86a74eb43fbb41ed39"
@@ -16,11 +16,9 @@ DEVICE_AUTH_URL = "https://account-public-service-prod.ol.epicgames.com/account/
 EXCHANGE_URL = "https://account-public-service-prod.ol.epicgames.com/account/api/oauth/exchange"
 PARTY_BASE = "https://party-service-prod.ol.epicgames.com/party/api/v1/Fortnite"
 
-# --- Database Setup ---
 def init_db():
-    conn = sqlite3.connect('users.db')
+    conn = sqlite3.connect('/data/users.db')
     c = conn.cursor()
-    # Store the device auth tied to a unique session ID
     c.execute('''CREATE TABLE IF NOT EXISTS users
                  (session_id TEXT PRIMARY KEY, device_auth TEXT)''')
     conn.commit()
@@ -59,7 +57,6 @@ def poll_login():
     j = r.json()
     
     if "access_token" in j:
-        # Login Approved! Exchange for Android token
         r = requests.get(EXCHANGE_URL, headers={"Authorization": f"bearer {j['access_token']}"})
         ex_code = r.json()["code"]
         
@@ -74,17 +71,14 @@ def poll_login():
         
         auth_json = json.dumps({"device_id": da["deviceId"], "account_id": da["accountId"], "secret": da["secret"]})
         
-        # Save to Database
         sid = os.urandom(16).hex()
-        conn = sqlite3.connect('users.db')
+        conn = sqlite3.connect('/data/users.db')
         c = conn.cursor()
         c.execute("INSERT INTO users (session_id, device_auth) VALUES (?, ?)", (sid, auth_json))
         conn.commit()
         conn.close()
         
-        # Set session cookie
         session['user_sid'] = sid
-        
         return jsonify({"status": "success", "account_id": account_id})
         
     elif "authorization_pending" in j.get("errorCode", ""):
@@ -98,7 +92,7 @@ def equip():
     if not sid:
         return jsonify({"error": "Not logged in"}), 401
         
-    conn = sqlite3.connect('users.db')
+    conn = sqlite3.connect('/data/users.db')
     c = conn.cursor()
     c.execute("SELECT device_auth FROM users WHERE session_id=?", (sid,))
     row = c.fetchone()
@@ -112,12 +106,13 @@ def equip():
     data = request.get_json()
     slot = data.get('slot')
     raw_id = data.get('id')
+    styles = data.get('styles', ["0"]) # Array of tags, defaults to ["0"]
+    
     if not slot or not raw_id:
         return jsonify({"error": "Missing slot or id"}), 400
         
     item_id = raw_id.split(':')[-1].split('/')[-1].split('.')[0]
     
-    # Get Token
     r = requests.post(TOKEN_URL, headers={
         "Authorization": basic(ANDROID_CLIENT_ID, ANDROID_CLIENT_SECRET),
         "Content-Type": "application/x-www-form-urlencoded"
@@ -140,9 +135,12 @@ def equip():
 
             loadout = json.loads(me["meta"].get("Default:MpLoadout1_j", '{"MpLoadout1":{"s":{}}}'))
             
-            if slot == "outfit": loadout["MpLoadout1"]["s"]["ac"] = {"i": item_id, "v": ["0"]}
-            elif slot == "pickaxe": loadout["MpLoadout1"]["s"]["ap"] = {"i": item_id, "v": []}
-            elif slot == "emote": loadout["MpLoadout1"]["s"]["e0"] = {"i": item_id, "v": []}
+            if slot == "outfit": 
+                loadout["MpLoadout1"]["s"]["ac"] = {"i": item_id, "v": styles}
+            elif slot == "pickaxe": 
+                loadout["MpLoadout1"]["s"]["ap"] = {"i": item_id, "v": []}
+            elif slot == "emote": 
+                loadout["MpLoadout1"]["s"]["e0"] = {"i": item_id, "v": []}
             
             update = {"Default:MpLoadout1_j": json.dumps(loadout)}
             rev = int(me.get("revision", 0))

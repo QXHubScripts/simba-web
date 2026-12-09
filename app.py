@@ -7,7 +7,7 @@ app = Flask(__name__, static_folder='.', static_url_path='')
 # --- Security Config ---
 app.secret_key = os.environ.get('SECRET_KEY', 'fallback-dev-key-do-not-use-in-prod')
 app.config.update(
-    SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_SECURE=False,      # False for HTTP testing on phone
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
 )

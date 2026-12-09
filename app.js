@@ -110,7 +110,13 @@ async function startLogin() {
         const res = await fetch(`${API_URL}/api/login`);
         const data = await res.json();
         
-        window.open(data.url, '_blank');
+        // Mobile-safe redirect: try window.open, fall back to location.href
+        const authWindow = window.open(data.url, '_blank');
+        if (!authWindow || authWindow.closed || typeof authWindow.closed === 'undefined') {
+            // Popup blocked (common on mobile) — navigate directly
+            window.location.href = data.url;
+        }
+        
         loginBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Waiting...';
         
         pollInterval = setInterval(async () => {
@@ -266,7 +272,7 @@ function selectItem(item) {
     const styleOptions = document.getElementById('styleOptions');
     styleOptions.innerHTML = '';
     
-    // FIX: Emotes and pickaxes generally don't have selectable styles in the loadout API.
+    // Emotes and pickaxes generally don't have selectable styles in the loadout API.
     // Only outfits with variants get style buttons. For emotes/pickaxes we send empty styles.
     if (item.type === 'outfit' && item.variants && item.variants.length > 0) {
         stylesContainer.classList.remove('hidden');

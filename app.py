@@ -182,7 +182,7 @@ def stats():
 
             # Trigger crown emote only if crowns were set
             if crowns:
-                meta["Default:FrontendEmote_j"] = json.dumps({"FrontendEmote": {"emoteItemDef": "EID_VictoryCrowns"}})
+                meta["Default:FrontendEmote_j"] = json.dumps({"FrontendEmote": {"emoteItemDef": "EID_VictoryCrowns", "emoteItemDefs": [], "emoteVariants": []}})
                 loadout = json.loads(meta.get("Default:MpLoadout1_j", '{"MpLoadout1":{"s":{}}}'))
                 loadout["MpLoadout1"]["s"]["e0"] = {"i": "EID_VictoryCrowns", "v": []}
                 meta["Default:MpLoadout1_j"] = json.dumps(loadout)
@@ -216,7 +216,7 @@ def equip():
     data = request.get_json()
     slot = data.get('slot')
     raw_id = data.get('id')
-    styles = data.get('styles', ["0"])
+    styles = data.get('styles', [])
     
     if not slot or not raw_id: return jsonify({"error": "Missing slot or id"}), 400
     item_id = raw_id.split(':')[-1].split('/')[-1].split('.')[0]
@@ -232,11 +232,25 @@ def equip():
 
             loadout = json.loads(me["meta"].get("Default:MpLoadout1_j", '{"MpLoadout1":{"s":{}}}'))
             
-            if slot == "outfit": loadout["MpLoadout1"]["s"]["ac"] = {"i": item_id, "v": styles}
-            elif slot == "pickaxe": loadout["MpLoadout1"]["s"]["ap"] = {"i": item_id, "v": []}
-            elif slot == "emote": loadout["MpLoadout1"]["s"]["e0"] = {"i": item_id, "v": []}
+            if slot == "outfit":
+                loadout["MpLoadout1"]["s"]["ac"] = {"i": item_id, "v": styles if styles else []}
+            elif slot == "pickaxe":
+                loadout["MpLoadout1"]["s"]["ap"] = {"i": item_id, "v": styles if styles else []}
+            elif slot == "emote":
+                loadout["MpLoadout1"]["s"]["e0"] = {"i": item_id, "v": []}
             
             update = {"Default:MpLoadout1_j": json.dumps(loadout)}
+            
+            # For emotes, also update the frontend emote so it plays in the lobby preview
+            if slot == "emote":
+                emote_meta = json.loads(me["meta"].get("Default:FrontendEmote_j", '{"FrontendEmote":{}}'))
+                emote_meta["FrontendEmote"] = {
+                    "emoteItemDef": item_id,
+                    "emoteItemDefs": [],
+                    "emoteVariants": []
+                }
+                update["Default:FrontendEmote_j"] = json.dumps(emote_meta)
+            
             rev = int(me.get("revision", 0))
 
             r = session_epic.patch(f"{PARTY_BASE}/parties/{party['id']}/members/{account_id}/meta",

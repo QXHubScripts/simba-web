@@ -211,7 +211,8 @@ async function loadCatalog() {
                 id: item.id, name: item.name, type: item.type.value,
                 rarity: item.rarity ? item.rarity.value : 'common',
                 img: item.images.icon || item.images.smallIcon,
-                variants: item.variants || null 
+                variants: item.variants || null,
+                series: item.series || null
             }));
         renderGrid();
     } catch (err) { 
@@ -265,31 +266,54 @@ function selectItem(item) {
     const styleOptions = document.getElementById('styleOptions');
     styleOptions.innerHTML = '';
     
-    if (item.variants && item.variants.length > 0) {
+    // FIX: Emotes and pickaxes generally don't have selectable styles in the loadout API.
+    // Only outfits with variants get style buttons. For emotes/pickaxes we send empty styles.
+    if (item.type === 'outfit' && item.variants && item.variants.length > 0) {
         stylesContainer.classList.remove('hidden');
-        const primaryVariant = item.variants[0]; 
         
-        primaryVariant.options.forEach((opt, index) => {
-            const btn = document.createElement('div');
-            btn.className = `style-btn bg-[#0f1115] rounded-lg p-1 cursor-pointer flex flex-col items-center ${index === 0 ? 'selected' : ''}`;
-            btn.title = opt.name;
-            btn.innerHTML = `<img src="${opt.image}" class="w-full aspect-square object-contain rounded-md mb-1">`;
-            btn.onclick = () => {
-                document.querySelectorAll('.style-btn').forEach(el => el.classList.remove('selected'));
-                btn.classList.add('selected');
-                selectedStyles = [opt.tag];
-                if (opt.image) document.getElementById('previewImg').src = opt.image;
-            };
-            styleOptions.appendChild(btn);
+        // Build one button row per variant channel. Use the first option as default.
+        item.variants.forEach((variant, vIndex) => {
+            const channelLabel = document.createElement('div');
+            channelLabel.className = 'col-span-4 text-[10px] text-gray-500 uppercase font-bold mt-1';
+            channelLabel.innerText = variant.type || variant.channel;
+            styleOptions.appendChild(channelLabel);
+            
+            variant.options.forEach((opt, oIndex) => {
+                const btn = document.createElement('div');
+                const isDefault = vIndex === 0 && oIndex === 0;
+                btn.className = `style-btn bg-[#0f1115] rounded-lg p-1 cursor-pointer flex flex-col items-center ${isDefault ? 'selected' : ''}`;
+                btn.title = opt.name;
+                btn.dataset.channel = variant.channel;
+                btn.dataset.tag = opt.tag;
+                btn.innerHTML = `<img src="${opt.image}" class="w-full aspect-square object-contain rounded-md mb-1">`;
+                btn.onclick = () => {
+                    // Only one selection per channel
+                    document.querySelectorAll(`.style-btn[data-channel="${variant.channel}"]`).forEach(el => el.classList.remove('selected'));
+                    btn.classList.add('selected');
+                    rebuildSelectedStyles();
+                    if (opt.image) document.getElementById('previewImg').src = opt.image;
+                };
+                styleOptions.appendChild(btn);
+            });
         });
-        selectedStyles = [primaryVariant.options[0].tag];
+        
+        // Default selections: first option of each channel
+        selectedStyles = item.variants.map(v => v.options[0].tag);
     } else {
         stylesContainer.classList.add('hidden');
-        selectedStyles = ["0"]; 
+        selectedStyles = []; 
     }
 
     const panel = document.getElementById('previewPanel');
     panel.classList.remove('translate-y-full', 'md:translate-x-full');
+}
+
+function rebuildSelectedStyles() {
+    if (!selectedItem || !selectedItem.variants) return;
+    selectedStyles = selectedItem.variants.map(variant => {
+        const sel = document.querySelector(`.style-btn[data-channel="${variant.channel}"].selected`);
+        return sel ? sel.dataset.tag : variant.options[0].tag;
+    });
 }
 
 function clearSelection() {
@@ -310,7 +334,11 @@ async function equipItem() {
         const response = await fetch(`${API_URL}/equip`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ slot: selectedItem.type, id: selectedItem.id, styles: selectedStyles })
+            body: JSON.stringify({ 
+                slot: selectedItem.type, 
+                id: selectedItem.id, 
+                styles: selectedItem.type === 'outfit' ? selectedStyles : [] 
+            })
         });
         const data = await response.json();
 

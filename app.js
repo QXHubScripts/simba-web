@@ -206,6 +206,112 @@ async function applyCrowns() {
     await updateStats({ crowns: crowns }, 'btnCrowns', 'bg-yellow-500', 'SET');
 }
 
+// --- NEW: Party Misc Features ---
+async function setPartyPrivacy() {
+    const privacy = document.getElementById('privacySelect').value;
+    const btn = document.getElementById('btnPrivacy');
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+    btn.disabled = true;
+
+    try {
+        const res = await fetch(`${API_URL}/api/party`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'privacy', value: privacy })
+        });
+        const data = await res.json();
+        if (data.ok) {
+            showToast(`Privacy set to ${privacy}`, 'success');
+            btn.innerHTML = '<i class="fa-solid fa-check"></i>';
+            btn.classList.replace('bg-purple-600', 'bg-green-600');
+        } else {
+            showToast(data.error || 'Failed', 'error');
+            btn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+            btn.classList.replace('bg-purple-600', 'bg-red-600');
+        }
+    } catch (e) {
+        showToast('Server offline', 'error');
+        btn.innerHTML = '<i class="fa-solid fa-plug-circle-xmark"></i>';
+        btn.classList.replace('bg-purple-600', 'bg-red-600');
+    }
+    setTimeout(() => {
+        btn.innerHTML = orig;
+        btn.className = 'w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 rounded-xl transition-all';
+        btn.disabled = false;
+    }, 2500);
+}
+
+async function toggleHideMembers() {
+    const btn = document.getElementById('btnHideMembers');
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+    btn.disabled = true;
+
+    try {
+        const res = await fetch(`${API_URL}/api/party`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'hide_members', hide: true })
+        });
+        const data = await res.json();
+        if (data.ok) {
+            showToast('Squad members hidden!', 'success');
+            btn.innerHTML = '<i class="fa-solid fa-check"></i>';
+            btn.classList.replace('bg-indigo-600', 'bg-green-600');
+        } else {
+            showToast(data.error || 'Failed', 'error');
+            btn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+            btn.classList.replace('bg-indigo-600', 'bg-red-600');
+        }
+    } catch (e) {
+        showToast('Server offline', 'error');
+        btn.innerHTML = '<i class="fa-solid fa-plug-circle-xmark"></i>';
+        btn.classList.replace('bg-indigo-600', 'bg-red-600');
+    }
+    setTimeout(() => {
+        btn.innerHTML = orig;
+        btn.className = 'w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-xl transition-all';
+        btn.disabled = false;
+    }, 2500);
+}
+
+async function setCustomKey() {
+    const key = document.getElementById('inputCustomKey').value.trim();
+    if (!key) return showToast('Enter a key first', 'error');
+    const btn = document.getElementById('btnCustomKey');
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+    btn.disabled = true;
+
+    try {
+        const res = await fetch(`${API_URL}/api/party`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'custom_key', key: key })
+        });
+        const data = await res.json();
+        if (data.ok) {
+            showToast('Custom key set!', 'success');
+            btn.innerHTML = '<i class="fa-solid fa-check"></i>';
+            btn.classList.replace('bg-teal-600', 'bg-green-600');
+        } else {
+            showToast(data.error || 'Failed', 'error');
+            btn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+            btn.classList.replace('bg-teal-600', 'bg-red-600');
+        }
+    } catch (e) {
+        showToast('Server offline', 'error');
+        btn.innerHTML = '<i class="fa-solid fa-plug-circle-xmark"></i>';
+        btn.classList.replace('bg-teal-600', 'bg-red-600');
+    }
+    setTimeout(() => {
+        btn.innerHTML = orig;
+        btn.className = 'w-full bg-teal-600 hover:bg-teal-500 text-white font-bold py-3 rounded-xl transition-all';
+        btn.disabled = false;
+    }, 2500);
+}
+
 // --- Catalog & Equip Logic ---
 async function loadCatalog() {
     document.getElementById('loading').classList.remove('hidden');
@@ -303,8 +409,11 @@ function selectItem(item) {
             });
         });
         
-        // Default selections: first option of each channel
-        selectedStyles = item.variants.map(v => v.options[0].tag);
+        // Default selections: first option of each channel (as {channel, tag} objects)
+        selectedStyles = item.variants.map(v => ({
+            channel: v.channel,
+            tag: String(v.options[0].tag)
+        }));
     } else {
         stylesContainer.classList.add('hidden');
         selectedStyles = []; 
@@ -318,7 +427,10 @@ function rebuildSelectedStyles() {
     if (!selectedItem || !selectedItem.variants) return;
     selectedStyles = selectedItem.variants.map(variant => {
         const sel = document.querySelector(`.style-btn[data-channel="${variant.channel}"].selected`);
-        return sel ? sel.dataset.tag : variant.options[0].tag;
+        return {
+            channel: variant.channel,
+            tag: String(sel ? sel.dataset.tag : variant.options[0].tag) // force string
+        };
     });
 }
 

@@ -19,7 +19,6 @@
     <!-- Desktop Sidebar -->
     <aside class="hidden md:flex w-20 bg-[#181a1f] flex-col items-center py-6 border-r border-[#2a2d35] z-30 shrink-0">
         <div class="mb-10 cursor-pointer" onclick="window.location.reload()">
-            <!-- Custom Image Logo -->
             <img src="logo.png" alt="Logo" class="w-12 h-12 object-contain drop-shadow-md">
         </div>
         <nav class="flex flex-col gap-2 w-full flex-1">
@@ -106,6 +105,47 @@
                         <button id="btnCrowns" onclick="applyCrowns()" class="bg-yellow-500 hover:bg-yellow-400 text-black font-bold px-6 rounded-xl transition-all">SET</button>
                     </div>
                     <p class="text-[10px] text-gray-500 mt-3 text-center">Triggers the crown win emote in the lobby.</p>
+                </div>
+
+                <!-- NEW: Party Privacy Card -->
+                <div class="bg-[#181a1f] border border-[#2a2d35] rounded-3xl p-6 shadow-2xl">
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="w-10 h-10 bg-purple-500/10 rounded-full flex items-center justify-center">
+                            <i class="fa-solid fa-lock text-purple-500"></i>
+                        </div>
+                        <h2 class="text-xl font-extrabold">Party Privacy</h2>
+                    </div>
+                    <select id="privacySelect" class="w-full bg-[#0f1115] border border-[#2a2d35] text-white px-4 py-3 rounded-xl focus:outline-none focus:border-purple-500 mb-3">
+                        <option value="Public">Public</option>
+                        <option value="Friends">Friends Only</option>
+                        <option value="Private">Private</option>
+                    </select>
+                    <button id="btnPrivacy" onclick="setPartyPrivacy()" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 rounded-xl transition-all">SET PRIVACY</button>
+                </div>
+
+                <!-- NEW: Hide Squad Members Card -->
+                <div class="bg-[#181a1f] border border-[#2a2d35] rounded-3xl p-6 shadow-2xl">
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="w-10 h-10 bg-indigo-500/10 rounded-full flex items-center justify-center">
+                            <i class="fa-solid fa-user-slash text-indigo-500"></i>
+                        </div>
+                        <h2 class="text-xl font-extrabold">Hide Squad Members</h2>
+                    </div>
+                    <p class="text-xs text-gray-400 mb-3">Makes everyone else in your party invisible in the party UI.</p>
+                    <button id="btnHideMembers" onclick="toggleHideMembers()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-xl transition-all">HIDE ALL MEMBERS</button>
+                </div>
+
+                <!-- NEW: Custom Match Key Card -->
+                <div class="bg-[#181a1f] border border-[#2a2d35] rounded-3xl p-6 shadow-2xl">
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="w-10 h-10 bg-teal-500/10 rounded-full flex items-center justify-center">
+                            <i class="fa-solid fa-key text-teal-500"></i>
+                        </div>
+                        <h2 class="text-xl font-extrabold">Custom Match Key</h2>
+                    </div>
+                    <input type="text" id="inputCustomKey" placeholder="Enter a key..." class="w-full bg-[#0f1115] border border-[#2a2d35] text-white px-4 py-3 rounded-xl focus:outline-none focus:border-teal-500 mb-3">
+                    <button id="btnCustomKey" onclick="setCustomKey()" class="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold py-3 rounded-xl transition-all">SET KEY</button>
+                    <p class="text-[10px] text-gray-500 mt-2 text-center">For private creative lobbies / matchmaking.</p>
                 </div>
 
             </div>

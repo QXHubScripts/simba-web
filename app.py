@@ -230,35 +230,156 @@ def equip():
             party = party_data[0]
             me = next(m for m in party["members"] if m["account_id"] == account_id)
 
-            loadout = json.loads(me["meta"].get("Default:MpLoadout1_j", '{"MpLoadout1":{"s":{}}}'))
-            
+            update = {}
+
             if slot == "outfit":
-                loadout["MpLoadout1"]["s"]["ac"] = {"i": item_id, "v": styles if styles else []}
+                # 1) Base outfit – use AthenaCosmeticLoadout_j
+                base_loadout = json.loads(me["meta"].get(
+                    "Default:AthenaCosmeticLoadout_j",
+                    '{"AthenaCosmeticLoadout":{}}'
+                ))
+                base_loadout["AthenaCosmeticLoadout"]["characterDef"] = item_id
+                update["Default:AthenaCosmeticLoadout_j"] = json.dumps(base_loadout)
+
+                # 2) Variants – only if styles were selected
+                if styles:
+                    variant_list = []
+                    for s in styles:
+                        if isinstance(s, dict) and "channel" in s and "tag" in s:
+                            variant_list.append({
+                                "channel": str(s["channel"]),
+                                "tag": str(s["tag"])   # force string
+                            })
+                    if variant_list:
+                        update["Default:AthenaCosmeticLoadoutVariants_j"] = json.dumps({
+                            "AthenaCosmeticLoadoutVariants": {
+                                "vL": variant_list
+                            }
+                        })
+
             elif slot == "pickaxe":
-                loadout["MpLoadout1"]["s"]["ap"] = {"i": item_id, "v": styles if styles else []}
+                loadout = json.loads(me["meta"].get(
+                    "Default:MpLoadout1_j",
+                    '{"MpLoadout1":{"s":{}}}'
+                ))
+                loadout["MpLoadout1"]["s"]["ap"] = {"i": item_id, "v": []}
+                update["Default:MpLoadout1_j"] = json.dumps(loadout)
+
             elif slot == "emote":
+                loadout = json.loads(me["meta"].get(
+                    "Default:MpLoadout1_j",
+                    '{"MpLoadout1":{"s":{}}}'
+                ))
                 loadout["MpLoadout1"]["s"]["e0"] = {"i": item_id, "v": []}
-            
-            update = {"Default:MpLoadout1_j": json.dumps(loadout)}
-            
-            # For emotes, also update the frontend emote so it plays in the lobby preview
-            if slot == "emote":
-                emote_meta = json.loads(me["meta"].get("Default:FrontendEmote_j", '{"FrontendEmote":{}}'))
+                update["Default:MpLoadout1_j"] = json.dumps(loadout)
+
+                # Frontend emote (plays in lobby)
+                emote_meta = json.loads(me["meta"].get(
+                    "Default:FrontendEmote_j",
+                    '{"FrontendEmote":{}}'
+                ))
                 emote_meta["FrontendEmote"] = {
                     "emoteItemDef": item_id,
                     "emoteItemDefs": [],
                     "emoteVariants": []
                 }
                 update["Default:FrontendEmote_j"] = json.dumps(emote_meta)
-            
+
             rev = int(me.get("revision", 0))
 
-            r = session_epic.patch(f"{PARTY_BASE}/parties/{party['id']}/members/{account_id}/meta",
-                json={"revision": rev, "update": update})
+            r = session_epic.patch(
+                f"{PARTY_BASE}/parties/{party['id']}/members/{account_id}/meta",
+                json={"revision": rev, "update": update}
+            )
 
-            if r.status_code == 204: return jsonify({"ok": True})
-            elif r.status_code == 409: continue
-            else: return jsonify({"error": "Epic API rejected."}), 500
+            if r.status_code == 204:
+                return jsonify({"ok": True})
+            elif r.status_code == 409:
+                continue
+            else:
+                return jsonify({"error": "Epic API rejected."}), 500
+
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+
+    return jsonify({"error": "Failed after 50 attempts"}), 500
+
+# --- NEW: Party Meta / Misc Party Controls ---
+@app.route('/api/party', methods=['POST'])
+def party_meta():
+    session_epic, account_id = get_epic_session()
+    if not session_epic: return jsonify({"error": "Not logged in"}), 401
+
+    data = request.get_json()
+    action = data.get('action')   # 'privacy', 'hide_members', 'custom_key'
+
+    if not action:
+        return jsonify({"error": "Missing action"}), 400
+
+    for attempt in range(50):
+        try:
+            r = session_epic.get(f"{PARTY_BASE}/user/{account_id}")
+            party_data = r.json().get("current", [])
+            if not party_data: return jsonify({"error": "Not in a party."}), 400
+
+            party = party_data[0]
+            me = next(m for m in party["members"] if m["account_id"] == account_id)
+            update = {}
+
+            if action == 'privacy':
+                # Set party privacy (Public, Friends, Private)
+                privacy_val = data.get('value', 'Public')
+                privacy_settings = {
+                    "PrivacySettings": {
+                        "partyType": privacy_val,
+                        "partyInviteRestriction": "AnyMember",
+                        "bOnlyLeaderFriendsCanJoin": False
+                    }
+                }
+                update["Default:PrivacySettings_j"] = json.dumps(privacy_settings)
+
+            elif action == 'hide_members':
+                # Hide all members except yourself (squad assignments)
+                hide = data.get('hide', True)
+                # Get current squad assignments if any
+                squad_meta = json.loads(me["meta"].get(
+                    "Default:SquadAssignments_j",
+                    '{"SquadAssignments":[]}'
+                ))
+                # Build a list that hides every other member
+                assignments = []
+                for member in party["members"]:
+                    if member["account_id"] != account_id:
+                        assignments.append({
+                            "memberId": member["account_id"],
+                            "position": 0,
+                            "hidden": hide
+                        })
+                squad_meta["SquadAssignments"] = assignments
+                update["Default:SquadAssignments_j"] = json.dumps(squad_meta)
+
+            elif action == 'custom_key':
+                # Set a custom matchmaking key for private lobbies
+                key = data.get('key', '')
+                update["Default:CustomMatchKey_s"] = key
+
+            else:
+                return jsonify({"error": "Unknown action"}), 400
+
+            rev = int(me.get("revision", 0))
+
+            r = session_epic.patch(
+                f"{PARTY_BASE}/parties/{party['id']}/members/{account_id}/meta",
+                json={"revision": rev, "update": update}
+            )
+
+            if r.status_code == 204:
+                return jsonify({"ok": True})
+            elif r.status_code == 409:
+                continue
+            else:
+                return jsonify({"error": "Epic API rejected."}), 500
+
         except Exception as e:
             return jsonify({"error": str(e)}), 500
 
